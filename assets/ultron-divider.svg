@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 24" width="1200" height="24" role="presentation">
+  <defs>
+    <linearGradient id="lineGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#05060B" stop-opacity="0" />
+      <stop offset="20%" stop-color="#5A0010" stop-opacity="0.8" />
+      <stop offset="50%" stop-color="#FF2020" stop-opacity="1" />
+      <stop offset="80%" stop-color="#5A0010" stop-opacity="0.8" />
+      <stop offset="100%" stop-color="#05060B" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="pulseDot" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF2020" stop-opacity="0" />
+      <stop offset="50%" stop-color="#FFFFFF" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#FF2020" stop-opacity="0" />
+    </linearGradient>
+  </defs>
+  <rect x="40" y="11" width="1120" height="2" fill="url(#lineGrad)" />
+  <polygon points="600,5 607,12 600,19 593,12" fill="#FF2020" />
+  <rect x="100" y="10.5" width="90" height="3" fill="url(#pulseDot)">
+    <animate attributeName="x" values="80;1030;80" dur="5s" repeatCount="indefinite" />
+  </rect>
+</svg>

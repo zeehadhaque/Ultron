@@ -1,0 +1,160 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="ULTRON - Your Intelligence. Your Rules.">
+  <defs>
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#05060B" />
+      <stop offset="55%" stop-color="#0D080D" />
+      <stop offset="100%" stop-color="#1A080E" />
+    </linearGradient>
+
+    <radialGradient id="ambientGlow" cx="22%" cy="50%" r="42%">
+      <stop offset="0%" stop-color="#FF2020" stop-opacity="0.34" />
+      <stop offset="50%" stop-color="#5A0010" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#05060B" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="orbCore" cx="42%" cy="40%" r="58%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="22%" stop-color="#FF5A66" />
+      <stop offset="58%" stop-color="#FF2020" />
+      <stop offset="100%" stop-color="#5A0010" />
+    </radialGradient>
+
+    <linearGradient id="redBeam" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FF2020" stop-opacity="0" />
+      <stop offset="50%" stop-color="#FF2020" stop-opacity="0.95" />
+      <stop offset="100%" stop-color="#FF2020" stop-opacity="0" />
+    </linearGradient>
+
+    <linearGradient id="silverText" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="65%" stop-color="#E5E7EB" />
+      <stop offset="100%" stop-color="#9CA3AF" />
+    </linearGradient>
+
+    <filter id="redGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <filter id="softGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="2.5" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+
+    <pattern id="hudGrid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M 32 0 L 0 0 0 32" fill="none" stroke="#FFFFFF" stroke-opacity="0.035" stroke-width="1" />
+    </pattern>
+
+    <clipPath id="typingClip">
+      <rect x="370" y="168" width="0" height="36">
+        <animate attributeName="width" values="0;520;520;0" keyTimes="0;0.38;0.9;1" dur="7s" repeatCount="indefinite" />
+      </rect>
+    </clipPath>
+  </defs>
+
+  <!-- Canvas & HUD Grid -->
+  <rect width="1200" height="320" rx="16" fill="url(#bgGrad)" />
+  <rect width="1200" height="320" rx="16" fill="url(#hudGrid)" />
+  <rect width="1200" height="320" rx="16" fill="url(#ambientGlow)" />
+
+  <!-- Outer Frame & Corner Brackets -->
+  <rect x="10" y="10" width="1180" height="300" rx="12" fill="none" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1" />
+  <path d="M 24 48 L 24 24 L 62 24" fill="none" stroke="#FF2020" stroke-width="2.5" stroke-linecap="square" />
+  <path d="M 1138 24 L 1176 24 L 1176 48" fill="none" stroke="#FF2020" stroke-width="2.5" stroke-linecap="square" />
+  <path d="M 24 272 L 24 296 L 62 296" fill="none" stroke="#FF2020" stroke-width="2.5" stroke-linecap="square" />
+  <path d="M 1138 296 L 1176 296 L 1176 272" fill="none" stroke="#FF2020" stroke-width="2.5" stroke-linecap="square" />
+
+  <!-- Animated Top & Bottom Scan Beam -->
+  <rect x="120" y="10" width="260" height="2" fill="url(#redBeam)">
+    <animate attributeName="x" values="80;840;80" dur="6s" repeatCount="indefinite" />
+  </rect>
+  <rect x="820" y="308" width="260" height="2" fill="url(#redBeam)">
+    <animate attributeName="x" values="840;80;840" dur="6s" repeatCount="indefinite" />
+  </rect>
+
+  <!-- ULTRON Reactor Core (Left HUD Focal Point) -->
+  <g transform="translate(195, 160)">
+    <!-- Outer Telemetry Arcs -->
+    <circle r="102" fill="none" stroke="#FF2020" stroke-opacity="0.22" stroke-width="1" stroke-dasharray="4 10" />
+    <g>
+      <circle r="86" fill="none" stroke="#FF2020" stroke-opacity="0.78" stroke-width="2.2" stroke-dasharray="140 38 60 38" filter="url(#softGlow)" />
+      <circle cx="86" cy="0" r="4.2" fill="#FF6B73" filter="url(#redGlow)" />
+      <circle cx="-86" cy="0" r="3" fill="#FFFFFF" opacity="0.85" />
+      <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="9s" repeatCount="indefinite" />
+    </g>
+
+    <!-- Counter-Spinning Inner Segmented Ring -->
+    <g>
+      <circle r="64" fill="none" stroke="#FF5A66" stroke-opacity="0.65" stroke-width="2" stroke-dasharray="18 14" />
+      <animateTransform attributeName="transform" type="rotate" from="360" to="0" dur="5.5s" repeatCount="indefinite" />
+    </g>
+
+    <!-- Inner Silver Targeting Ring -->
+    <circle r="49" fill="none" stroke="#C0C5CE" stroke-opacity="0.28" stroke-width="1" />
+
+    <!-- Pulsing Reactor Sphere -->
+    <circle r="39" fill="url(#orbCore)" filter="url(#redGlow)">
+      <animate attributeName="r" values="36;41;36" dur="2.2s" repeatCount="indefinite" />
+    </circle>
+  </g>
+
+  <!-- Right HUD Telemetry & Title Block -->
+  <g font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <!-- Status Pill -->
+    <rect x="370" y="54" width="290" height="24" rx="4" fill="#181216" stroke="#FF2020" stroke-opacity="0.45" stroke-width="1" />
+    <circle cx="386" cy="66" r="4" fill="#FF2020" filter="url(#softGlow)">
+      <animate attributeName="opacity" values="1;0.3;1" dur="1.4s" repeatCount="indefinite" />
+    </circle>
+    <text x="398" y="70" fill="#E5E7EB" font-size="11.5" letter-spacing="2">SYSTEM ONLINE // ANDROID + NODE</text>
+
+    <!-- Glowing ULTRON Title -->
+    <text x="368" y="142" fill="#FF2020" opacity="0.32" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="72" font-weight="900" letter-spacing="14" filter="url(#redGlow)">
+      ULTRON
+      <animate attributeName="opacity" values="0.24;0.48;0.24" dur="3s" repeatCount="indefinite" />
+    </text>
+    <text x="368" y="142" fill="url(#silverText)" font-family="ui-sans-serif, system-ui, -apple-system, Segoe UI, sans-serif" font-size="72" font-weight="900" letter-spacing="14">
+      ULTRON
+    </text>
+
+    <!-- Animated Typing Tagline -->
+    <g clip-path="url(#typingClip)">
+      <text x="372" y="193" fill="#FF5A66" font-size="21" font-weight="700" letter-spacing="3.5" filter="url(#softGlow)">
+        YOUR INTELLIGENCE. YOUR RULES.
+      </text>
+    </g>
+    <!-- Blinking Terminal Cursor -->
+    <rect x="372" y="175" width="9" height="21" fill="#FF2020">
+      <animate attributeName="x" values="372;870;870;372" keyTimes="0;0.38;0.9;1" dur="7s" repeatCount="indefinite" />
+      <animate attributeName="opacity" values="1;0;1" dur="0.8s" repeatCount="indefinite" />
+    </rect>
+
+    <!-- Subtle Divider -->
+    <line x1="370" y1="214" x2="1120" y2="214" stroke="#FFFFFF" stroke-opacity="0.12" stroke-width="1" />
+
+    <!-- Bottom Spec Strip -->
+    <text x="370" y="242" fill="#9CA3AF" font-size="13" letter-spacing="1.2">
+      NATIVE KOTLIN + JETPACK COMPOSE  •  GEMINI AI  •  ELEVENLABS VOICE  •  SERVERLESS PROXY
+    </text>
+
+    <!-- Telemetry Badges -->
+    <g transform="translate(370, 260)" font-size="11" letter-spacing="1.2">
+      <rect x="0" y="0" width="144" height="24" rx="4" fill="#111218" stroke="#FFFFFF" stroke-opacity="0.14" />
+      <text x="12" y="16" fill="#D1D5DB">RELEASE: v1.0.0</text>
+
+      <rect x="156" y="0" width="164" height="24" rx="4" fill="#111218" stroke="#FFFFFF" stroke-opacity="0.14" />
+      <text x="168" y="16" fill="#D1D5DB">AUTH: PKCE S256</text>
+
+      <rect x="332" y="0" width="184" height="24" rx="4" fill="#111218" stroke="#FFFFFF" stroke-opacity="0.14" />
+      <text x="344" y="16" fill="#D1D5DB">STORAGE: LOCAL SQLITE</text>
+
+      <rect x="528" y="0" width="194" height="24" rx="4" fill="#1A0B10" stroke="#FF2020" stroke-opacity="0.45" />
+      <text x="540" y="16" fill="#FF7A82">KEYS: SERVER-ONLY</text>
+    </g>
+  </g>
+</svg>

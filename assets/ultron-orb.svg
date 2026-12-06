@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 280" width="900" height="280" role="img" aria-label="ULTRON Voice Reactor Core States">
+  <defs>
+    <linearGradient id="panelBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#06070C" />
+      <stop offset="100%" stop-color="#14090E" />
+    </linearGradient>
+
+    <radialGradient id="coreHalo" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF2020" stop-opacity="0.55" />
+      <stop offset="55%" stop-color="#5A0010" stop-opacity="0.22" />
+      <stop offset="100%" stop-color="#06070C" stop-opacity="0" />
+    </radialGradient>
+
+    <radialGradient id="sphereGrad" cx="40%" cy="38%" r="60%">
+      <stop offset="0%" stop-color="#FFFFFF" />
+      <stop offset="22%" stop-color="#FF5A66" />
+      <stop offset="56%" stop-color="#E0102A" />
+      <stop offset="100%" stop-color="#5A0010" />
+    </radialGradient>
+
+    <filter id="orbGlow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="6" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="900" height="280" rx="14" fill="url(#panelBg)" stroke="#FFFFFF" stroke-opacity="0.12" />
+
+  <!-- Left Reactor Assembly -->
+  <g transform="translate(175, 140)">
+    <circle r="118" fill="url(#coreHalo)">
+      <animate attributeName="r" values="108;124;108" dur="2.4s" repeatCount="indefinite" />
+    </circle>
+
+    <!-- Expanding Sonar Pulse -->
+    <circle r="52" fill="none" stroke="#FF2020" stroke-width="1.5">
+      <animate attributeName="r" values="46;112" dur="2.4s" repeatCount="indefinite" />
+      <animate attributeName="stroke-opacity" values="0.7;0" dur="2.4s" repeatCount="indefinite" />
+    </circle>
+
+    <!-- Outer Rotating Ring (8s) -->
+    <g>
+      <circle r="88" fill="none" stroke="#FF4650" stroke-opacity="0.82" stroke-width="2.2" />
+      <circle cx="88" cy="0" r="4.5" fill="#FF7A82" filter="url(#orbGlow)" />
+      <animateTransform attributeName="transform" type="rotate" from="0" to="360" dur="8s" repeatCount="indefinite" />
+    </g>
+
+    <!-- Inner Counter-Rotating Dashed Ring (5s) -->
+    <g>
+      <circle r="64" fill="none" stroke="#FF4650" stroke-opacity="0.62" stroke-width="2" stroke-dasharray="18 14" />
+      <animateTransform attributeName="transform" type="rotate" from="360" to="0" dur="5s" repeatCount="indefinite" />
+    </g>
+
+    <!-- Core Sphere -->
+    <circle r="40" fill="url(#sphereGrad)" filter="url(#orbGlow)">
+      <animate attributeName="r" values="38;44;38" dur="1.6s" repeatCount="indefinite" />
+    </circle>
+  </g>
+
+  <!-- Right State Machine Readout -->
+  <g transform="translate(345, 42)" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, monospace">
+    <text x="0" y="14" fill="#FF5A66" font-size="12" font-weight="700" letter-spacing="2.5">ULTRON CORE // REACTIVE ORB STATES</text>
+    <line x1="0" y1="26" x2="510" y2="26" stroke="#FFFFFF" stroke-opacity="0.12" />
+
+    <!-- State 1 -->
+    <rect x="0" y="42" width="244" height="66" rx="8" fill="#FFFFFF" fill-opacity="0.04" stroke="#FFFFFF" stroke-opacity="0.12" />
+    <circle cx="18" cy="64" r="5" fill="#9CA3AF" />
+    <text x="32" y="68" fill="#FFFFFF" font-size="13" font-weight="700">IDLE</text>
+    <text x="16" y="90" fill="#9CA3AF" font-size="11.5">Scale 1.00x · Ready for tap</text>
+    <text x="16" y="103" fill="#9CA3AF" font-size="11.5">or optional "Hey Ultron" wake</text>
+
+    <!-- State 2 -->
+    <rect x="262" y="42" width="244" height="66" rx="8" fill="#FF2020" fill-opacity="0.08" stroke="#FF2020" stroke-opacity="0.4" />
+    <circle cx="280" cy="64" r="5" fill="#FF2020" filter="url(#orbGlow)">
+      <animate attributeName="opacity" values="1;0.3;1" dur="0.9s" repeatCount="indefinite" />
+    </circle>
+    <text x="294" y="68" fill="#FFFFFF" font-size="13" font-weight="700">LISTENING</text>
+    <text x="278" y="90" fill="#D1D5DB" font-size="11.5">Scale 1.25x · Live partials</text>
+    <text x="278" y="103" fill="#D1D5DB" font-size="11.5">Hindi, English &amp; Hinglish STT</text>
+
+    <!-- State 3 -->
+    <rect x="0" y="122" width="244" height="66" rx="8" fill="#FFFFFF" fill-opacity="0.04" stroke="#FFFFFF" stroke-opacity="0.12" />
+    <circle cx="18" cy="144" r="5" fill="#FBBF24" />
+    <text x="32" y="148" fill="#FFFFFF" font-size="13" font-weight="700">THINKING</text>
+    <text x="16" y="170" fill="#9CA3AF" font-size="11.5">Pulse 0.96x–1.08x · Backend</text>
+    <text x="16" y="183" fill="#9CA3AF" font-size="11.5">Gemini + live context + memory</text>
+
+    <!-- State 4 -->
+    <rect x="262" y="122" width="244" height="66" rx="8" fill="#FFFFFF" fill-opacity="0.04" stroke="#FF5A66" stroke-opacity="0.35" />
+    <circle cx="280" cy="144" r="5" fill="#FF5A66" />
+    <text x="294" y="148" fill="#FFFFFF" font-size="13" font-weight="700">SPEAKING</text>
+    <text x="278" y="170" fill="#D1D5DB" font-size="11.5">Pulse 1.00x–1.15x · ElevenLabs</text>
+    <text x="278" y="183" fill="#D1D5DB" font-size="11.5">or queued Android TTS fallback</text>
+  </g>
+</svg>
