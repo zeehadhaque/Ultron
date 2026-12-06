@@ -21,6 +21,34 @@ function buildSystemPrompt(memory = [], extraContext = "", systemAddendum = "") 
   return lines.join("\n");
 }
 
+function sanitizeHistory(history) {
+  if (!Array.isArray(history)) return [];
+  const valid = [];
+  for (const h of history.slice(-16)) {
+    if (!h || (h.role !== "user" && h.role !== "model") || !Array.isArray(h.parts)) continue;
+    const text = h.parts
+      .map(p => (p && typeof p.text === "string" ? p.text : ""))
+      .join("\n")
+      .trim();
+    if (!text) continue;
+    if (valid.length === 0 && h.role !== "user") {
+      // Gemini contents must start with a user turn
+      continue;
+    }
+    const prev = valid[valid.length - 1];
+    if (prev && prev.role === h.role) {
+      prev.parts[0].text = `${prev.parts[0].text}\n${text}`;
+    } else {
+      valid.push({ role: h.role, parts: [{ text }] });
+    }
+  }
+  // Ensure history does not end on a user turn because the new message is appended as a user turn
+  while (valid.length > 0 && valid[valid.length - 1].role === "user") {
+    valid.pop();
+  }
+  return valid.slice(-12);
+}
+
 async function callGemini({ message, history = [], memory = [], extraContext = "", systemAddendum = "" }) {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
@@ -32,9 +60,7 @@ async function callGemini({ message, history = [], memory = [], extraContext = "
 
   const model = process.env.GEMINI_MODEL || "gemini-flash-latest";
   const systemText = buildSystemPrompt(memory, extraContext, systemAddendum);
-  const safeHistory = Array.isArray(history)
-    ? history.slice(-12).filter(h => h && h.role && Array.isArray(h.parts))
-    : [];
+  const safeHistory = sanitizeHistory(history);
 
   const resp = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
@@ -75,8 +101,14 @@ async function callGemini({ message, history = [], memory = [], extraContext = "
 async function callElevenLabs(text) {
   const apiKey = process.env.ELEVENLABS_API_KEY;
   const voiceId = process.env.ELEVENLABS_VOICE_ID;
-  if (!apiKey || !voiceId || !text) {
-    return null;
+  if (!text) {
+    return { audio: null, voiceError: null };
+  }
+  if (!apiKey || !voiceId) {
+    return {
+      audio: null,
+      voiceError: "ElevenLabs voice is not configured on the backend; using device speech if enabled."
+    };
   }
   try {
     const resp = await fetch(
@@ -95,13 +127,20 @@ async function callElevenLabs(text) {
       }
     );
     if (!resp.ok) {
-      return null;
+      const detail = await resp.text().catch(() => "");
+      return {
+        audio: null,
+        voiceError: `ElevenLabs TTS failed (HTTP ${resp.status})${detail ? `: ${detail.slice(0, 120)}` : ""}`
+      };
     }
     const buf = Buffer.from(await resp.arrayBuffer());
-    return buf.toString("base64");
-  } catch {
-    return null;
+    return { audio: buf.toString("base64"), voiceError: null };
+  } catch (err) {
+    return {
+      audio: null,
+      voiceError: `ElevenLabs TTS network error: ${err.message}`
+    };
   }
 }
 
-module.exports = { callGemini, callElevenLabs };
+module.exports = { callGemini, callElevenLabs, sanitizeHistory };

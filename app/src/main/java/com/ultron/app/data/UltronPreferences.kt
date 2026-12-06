@@ -39,6 +39,13 @@ class UltronPreferences(context: Context) {
 
     fun getOAuthState(): String? = prefs.getString(KEY_OAUTH_STATE, null)
 
+    fun clearOAuthRequestState() {
+        prefs.edit()
+            .remove(KEY_PKCE_VERIFIER)
+            .remove(KEY_OAUTH_STATE)
+            .apply()
+    }
+
     fun saveGoogleTokens(accessToken: String, refreshToken: String?, expiresInSeconds: Long) {
         val expiresAt = System.currentTimeMillis() + (expiresInSeconds.coerceAtLeast(60) * 1000L)
         val editor = prefs.edit()

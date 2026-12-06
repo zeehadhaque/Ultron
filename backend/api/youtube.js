@@ -5,6 +5,13 @@ function extractBearer(req) {
   return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
 }
 
+function buildFallbackCommentSummary(comments, warning) {
+  if (comments.length > 0) {
+    return `${comments.length} recent comment${comments.length === 1 ? "" : "s"} fetched. ${warning}`;
+  }
+  return `Channel stats loaded. ${warning}`;
+}
+
 module.exports = async function handler(req, res) {
   const token = extractBearer(req) || req.body?.accessToken || "";
   if (!token) {
@@ -133,8 +140,12 @@ module.exports = async function handler(req, res) {
       replyDrafts: [],
       videoIdeas: []
     };
+    let insightsWarning = null;
 
-    if (process.env.GEMINI_API_KEY && (videos.length > 0 || comments.length > 0)) {
+    if (!process.env.GEMINI_API_KEY) {
+      insightsWarning = "GEMINI_API_KEY is missing on the server; AI comment summaries, reply drafts, and video ideas are unavailable.";
+      aiInsights.commentSummary = buildFallbackCommentSummary(comments, insightsWarning);
+    } else if (videos.length > 0 || comments.length > 0) {
       const prompt = [
         "Analyze these real YouTube channel stats and comments. Return ONLY valid JSON with keys:",
         '{"commentSummary": string, "replyDrafts": [{"commentId": string, "author": string, "draft": string}], "videoIdeas": [string, string, string, string, string]}',
@@ -148,15 +159,14 @@ module.exports = async function handler(req, res) {
         });
         const cleaned = reply.replace(/^```json\s*/i, "").replace(/```$/i, "").trim();
         aiInsights = JSON.parse(cleaned);
-      } catch {
-        aiInsights.commentSummary = comments.length > 0
-          ? `${comments.length} recent comments fetched.`
-          : "Channel stats loaded.";
+      } catch (err) {
+        insightsWarning = `AI insights unavailable (${err.message}). Showing raw YouTube data.`;
+        aiInsights.commentSummary = buildFallbackCommentSummary(comments, insightsWarning);
       }
     }
 
     const spokenSummary = `Channel ${channel.snippet?.title} has ${channel.statistics?.subscriberCount || 0} subscribers. ${aiInsights.commentSummary}`;
-    const audio = await callElevenLabs(spokenSummary);
+    const { audio, voiceError } = await callElevenLabs(spokenSummary);
 
     return res.status(200).json({
       channel: {
@@ -169,8 +179,10 @@ module.exports = async function handler(req, res) {
       videos,
       comments,
       aiInsights,
+      insightsWarning,
       spokenSummary,
-      audio
+      audio,
+      voiceError
     });
   } catch (err) {
     return res.status(502).json({

@@ -17,8 +17,8 @@ module.exports = async function handler(req, res) {
       memory,
       extraContext: context
     });
-    const audio = await callElevenLabs(reply);
-    return res.status(200).json({ reply, audio, remember });
+    const { audio, voiceError } = await callElevenLabs(reply);
+    return res.status(200).json({ reply, audio, voiceError, remember });
   } catch (err) {
     return res.status(err.statusCode || 500).json({
       error: err.message,

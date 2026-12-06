@@ -6,7 +6,10 @@ module.exports = async function handler(req, res) {
   }
   const { transcript, memory = [] } = req.body || {};
   if (!transcript || typeof transcript !== "string") {
-    return res.status(400).json({ error: "transcript is required" });
+    return res.status(400).json({
+      error: "transcript is required",
+      spokenError: "Please record or paste a call transcript first."
+    });
   }
 
   try {
@@ -34,8 +37,8 @@ module.exports = async function handler(req, res) {
       };
     }
 
-    const audio = await callElevenLabs(parsed.spokenReply || parsed.summary);
-    return res.status(200).json({ ...parsed, audio });
+    const { audio, voiceError } = await callElevenLabs(parsed.spokenReply || parsed.summary);
+    return res.status(200).json({ ...parsed, audio, voiceError });
   } catch (err) {
     return res.status(err.statusCode || 500).json({
       error: err.message,

@@ -18,12 +18,39 @@ class VoiceAudioPlayer(private val context: Context) {
     private var mediaPlayer: MediaPlayer? = null
     private var tts: TextToSpeech? = null
     private var ttsReady = false
+    private var ttsInitFailed = false
+
+    private data class PendingTts(
+        val text: String,
+        val onStarted: (String) -> Unit,
+        val onCompleted: () -> Unit,
+        val onUnavailable: (String) -> Unit
+    )
+
+    private var pendingTts: PendingTts? = null
 
     init {
         tts = TextToSpeech(context.applicationContext) { status ->
-            if (status == TextToSpeech.SUCCESS) {
-                tts?.language = Locale("en", "IN")
-                ttsReady = true
+            mainHandler.post {
+                if (status == TextToSpeech.SUCCESS) {
+                    tts?.language = Locale("en", "IN")
+                    ttsReady = true
+                    ttsInitFailed = false
+                    val queued = pendingTts
+                    pendingTts = null
+                    if (queued != null) {
+                        speakWithTts(queued.text, queued.onStarted, queued.onCompleted, queued.onUnavailable)
+                    }
+                } else {
+                    ttsReady = false
+                    ttsInitFailed = true
+                    val queued = pendingTts
+                    pendingTts = null
+                    if (queued != null) {
+                        queued.onUnavailable("Android TextToSpeech failed to initialize.")
+                        queued.onCompleted()
+                    }
+                }
             }
         }
     }
@@ -33,7 +60,8 @@ class VoiceAudioPlayer(private val context: Context) {
         fallbackText: String?,
         allowDeviceTtsFallback: Boolean,
         onStarted: (source: String) -> Unit,
-        onCompleted: () -> Unit
+        onCompleted: () -> Unit,
+        onUnavailable: (String) -> Unit = {}
     ) {
         stop()
 
@@ -46,7 +74,7 @@ class VoiceAudioPlayer(private val context: Context) {
                 val player = MediaPlayer().apply {
                     setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     )
@@ -62,9 +90,13 @@ class VoiceAudioPlayer(private val context: Context) {
                     setOnErrorListener { _, _, _ ->
                         releasePlayer()
                         if (allowDeviceTtsFallback && !fallbackText.isNullOrBlank()) {
-                            speakWithTts(fallbackText, onStarted, onCompleted)
+                            mainHandler.post { onUnavailable("ElevenLabs audio playback failed; falling back to device speech.") }
+                            speakWithTts(fallbackText, onStarted, onCompleted, onUnavailable)
                         } else {
-                            mainHandler.post { onCompleted() }
+                            mainHandler.post {
+                                onUnavailable("ElevenLabs audio playback failed.")
+                                onCompleted()
+                            }
                         }
                         true
                     }
@@ -72,13 +104,14 @@ class VoiceAudioPlayer(private val context: Context) {
                 }
                 mediaPlayer = player
                 return
-            } catch (_: Exception) {
+            } catch (e: Exception) {
                 releasePlayer()
+                mainHandler.post { onUnavailable("Could not decode ElevenLabs audio: ${e.message ?: "error"}") }
             }
         }
 
         if (allowDeviceTtsFallback && !fallbackText.isNullOrBlank()) {
-            speakWithTts(fallbackText, onStarted, onCompleted)
+            speakWithTts(fallbackText, onStarted, onCompleted, onUnavailable)
         } else {
             mainHandler.post { onCompleted() }
         }
@@ -87,11 +120,19 @@ class VoiceAudioPlayer(private val context: Context) {
     private fun speakWithTts(
         text: String,
         onStarted: (source: String) -> Unit,
-        onCompleted: () -> Unit
+        onCompleted: () -> Unit,
+        onUnavailable: (String) -> Unit
     ) {
         val engine = tts
-        if (engine == null || !ttsReady) {
-            mainHandler.post { onCompleted() }
+        if (engine == null || ttsInitFailed) {
+            mainHandler.post {
+                onUnavailable("Android TextToSpeech is unavailable on this device.")
+                onCompleted()
+            }
+            return
+        }
+        if (!ttsReady) {
+            pendingTts = PendingTts(text, onStarted, onCompleted, onUnavailable)
             return
         }
         val utteranceId = UUID.randomUUID().toString()
@@ -106,14 +147,27 @@ class VoiceAudioPlayer(private val context: Context) {
 
             @Deprecated("Deprecated in Java")
             override fun onError(id: String?) {
-                if (id == utteranceId) mainHandler.post { onCompleted() }
+                if (id == utteranceId) {
+                    mainHandler.post {
+                        onUnavailable("Android TextToSpeech playback failed.")
+                        onCompleted()
+                    }
+                }
             }
         })
-        mainHandler.post { onStarted("Device TTS") }
-        engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        val result = engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, utteranceId)
+        if (result == TextToSpeech.ERROR) {
+            mainHandler.post {
+                onUnavailable("Android TextToSpeech could not speak this reply.")
+                onCompleted()
+            }
+        } else {
+            mainHandler.post { onStarted("Device TTS") }
+        }
     }
 
     fun stop() {
+        pendingTts = null
         releasePlayer()
         try {
             tts?.stop()

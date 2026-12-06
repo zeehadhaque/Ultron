@@ -5,7 +5,10 @@ const DISCLAIMER = "Information only — not financial advice. No trading action
 module.exports = async function handler(req, res) {
   const query = (req.query?.symbol || req.body?.symbol || "").toString().trim();
   if (!query) {
-    return res.status(400).json({ error: "symbol is required" });
+    return res.status(400).json({
+      error: "symbol is required",
+      spokenError: "Please tell me a stock name or ticker symbol."
+    });
   }
 
   try {
@@ -45,7 +48,10 @@ module.exports = async function handler(req, res) {
     }));
 
     let explanation = `${resolvedSymbol} is trading at ${price} ${meta.currency || ""}. ${DISCLAIMER}`;
-    if (process.env.GEMINI_API_KEY) {
+    let explanationWarning = null;
+    if (!process.env.GEMINI_API_KEY) {
+      explanationWarning = "GEMINI_API_KEY is missing on the server; showing raw price without AI explanation.";
+    } else {
       try {
         const prompt = [
           `Explain what is happening with stock ${resolvedSymbol} (${meta.shortName || resolvedSymbol}) in simple words under 3 sentences.`,
@@ -55,12 +61,12 @@ module.exports = async function handler(req, res) {
         ].join("\n");
         const { reply } = await callGemini({ message: prompt });
         explanation = reply;
-      } catch {
-        // Keep deterministic summary on Gemini failure
+      } catch (err) {
+        explanationWarning = `AI stock explanation unavailable (${err.message}).`;
       }
     }
 
-    const audio = await callElevenLabs(explanation);
+    const { audio, voiceError } = await callElevenLabs(explanation);
     return res.status(200).json({
       symbol: resolvedSymbol,
       name: meta.shortName || meta.longName || resolvedSymbol,
@@ -70,8 +76,10 @@ module.exports = async function handler(req, res) {
       changePercent: changePct,
       news,
       explanation,
+      explanationWarning,
       disclaimer: DISCLAIMER,
-      audio
+      audio,
+      voiceError
     });
   } catch (err) {
     return res.status(502).json({

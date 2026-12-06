@@ -38,6 +38,7 @@ fun CallNotesScreen(
     latestResult: CallNotesResponse?,
     savedRecords: List<CallNoteRecord>,
     twilioStatus: TwilioStatus?,
+    twilioError: String?,
     onTranscriptChange: (String) -> Unit,
     onToggleListening: () -> Unit,
     onSummarize: () -> Unit,
@@ -183,11 +184,16 @@ fun CallNotesScreen(
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 val statusLine = when {
+                    !twilioError.isNullOrBlank() -> twilioError
                     twilioStatus == null -> "Optional module on backend (/api/twilio)."
                     twilioStatus.configured -> "Twilio webhook is configured on your backend."
                     else -> twilioStatus.note
                 }
-                Text(text = statusLine, color = UltronColors.TextMuted, fontSize = 12.sp)
+                Text(
+                    text = statusLine,
+                    color = if (!twilioError.isNullOrBlank()) UltronColors.ErrorRed else UltronColors.TextMuted,
+                    fontSize = 12.sp
+                )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "Setup: set TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and TWILIO_PHONE_NUMBER in backend/.env and point your Twilio Voice webhook to POST /api/twilio.",

@@ -18,6 +18,8 @@ if (fs.existsSync(envPath)) {
 }
 
 const routes = {
+  "/health": require("./api/health"),
+  "/api/health": require("./api/health"),
   "/api/ultron": require("./api/ultron"),
   "/api/youtube": require("./api/youtube"),
   "/api/calendar": require("./api/calendar"),
@@ -49,10 +51,6 @@ function wrapRes(res) {
 const server = http.createServer(async (req, res) => {
   const urlObj = new URL(req.url, `http://${req.headers.host || "localhost"}`);
   req.query = Object.fromEntries(urlObj.searchParams.entries());
-
-  if (urlObj.pathname === "/health") {
-    return wrapRes(res).status(200).json({ ok: true, service: "ultron-backend" });
-  }
 
   const handler = routes[urlObj.pathname];
   if (!handler) {

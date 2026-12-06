@@ -132,6 +132,14 @@ fun StocksScreen(
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                     Text(text = data.explanation, color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
+                    if (!data.explanationWarning.isNullOrBlank()) {
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = data.explanationWarning,
+                            color = UltronColors.WarningAmber,
+                            fontSize = 12.sp
+                        )
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
                         text = data.disclaimer,

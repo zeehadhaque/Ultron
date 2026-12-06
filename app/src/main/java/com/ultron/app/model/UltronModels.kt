@@ -74,8 +74,10 @@ data class YouTubeSummaryResponse(
     val videos: List<YouTubeVideo>,
     val comments: List<YouTubeComment>,
     val aiInsights: YouTubeInsights,
+    val insightsWarning: String? = null,
     val spokenSummary: String,
-    val audioBase64: String?
+    val audioBase64: String?,
+    val voiceError: String? = null
 )
 
 data class PendingYouTubeReply(
@@ -97,7 +99,8 @@ data class CalendarResponse(
     val events: List<CalendarEvent>,
     val nextEvent: CalendarEvent?,
     val spokenSummary: String,
-    val audioBase64: String?
+    val audioBase64: String?,
+    val voiceError: String? = null
 )
 
 data class PendingCalendarEvent(
@@ -122,15 +125,18 @@ data class StockQuoteResponse(
     val changePercent: Double?,
     val news: List<StockNewsItem>,
     val explanation: String,
+    val explanationWarning: String? = null,
     val disclaimer: String,
-    val audioBase64: String?
+    val audioBase64: String?,
+    val voiceError: String? = null
 )
 
 data class CallNotesResponse(
     val summary: String,
     val actionItems: List<String>,
     val spokenReply: String,
-    val audioBase64: String?
+    val audioBase64: String?,
+    val voiceError: String? = null
 )
 
 data class CallNoteRecord(

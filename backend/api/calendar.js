@@ -5,6 +5,70 @@ function extractBearer(req) {
   return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
 }
 
+function formatSpokenTime(isoOrDate, timeZone) {
+  if (!isoOrDate) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(isoOrDate)) {
+    return `${isoOrDate} (all day)`;
+  }
+  const ms = Date.parse(isoOrDate);
+  if (Number.isNaN(ms)) return isoOrDate;
+  try {
+    return new Intl.DateTimeFormat("en-IN", {
+      timeZone: timeZone || "UTC",
+      weekday: "short",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit"
+    }).format(new Date(ms));
+  } catch {
+    return isoOrDate;
+  }
+}
+
+function computeDateWindow(timeMinParam, timeMaxParam, timeZone) {
+  if (timeMinParam && timeMaxParam && !Number.isNaN(Date.parse(timeMinParam)) && !Number.isNaN(Date.parse(timeMaxParam))) {
+    return {
+      timeMin: new Date(timeMinParam).toISOString(),
+      timeMax: new Date(timeMaxParam).toISOString()
+    };
+  }
+  // Fallback: compute today & tomorrow in requested IANA timeZone (defaults to UTC)
+  const tz = timeZone || "UTC";
+  try {
+    const now = new Date();
+    const parts = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit"
+    }).formatToParts(now);
+    const y = Number(parts.find(p => p.type === "year").value);
+    const m = Number(parts.find(p => p.type === "month").value);
+    const d = Number(parts.find(p => p.type === "day").value);
+
+    // Determine offset between UTC and target timezone at current instant
+    const tzDateStr = now.toLocaleString("en-US", { timeZone: tz });
+    const utcDateStr = now.toLocaleString("en-US", { timeZone: "UTC" });
+    const offsetMs = new Date(tzDateStr).getTime() - new Date(utcDateStr).getTime();
+
+    const startUtcMs = Date.UTC(y, m - 1, d, 0, 0, 0) - offsetMs;
+    const endUtcMs = Date.UTC(y, m - 1, d + 2, 0, 0, 0) - offsetMs;
+    return {
+      timeMin: new Date(startUtcMs).toISOString(),
+      timeMax: new Date(endUtcMs).toISOString()
+    };
+  } catch {
+    const now = new Date();
+    const startOfToday = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 0, 0, 0));
+    const endOfTomorrow = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 2, 0, 0, 0));
+    return {
+      timeMin: startOfToday.toISOString(),
+      timeMax: endOfTomorrow.toISOString()
+    };
+  }
+}
+
 module.exports = async function handler(req, res) {
   const token = extractBearer(req) || req.body?.accessToken || "";
   if (!token) {
@@ -16,8 +80,8 @@ module.exports = async function handler(req, res) {
 
   const action = (req.query?.action || req.body?.action || "events").toString();
 
-  if (action === "create" || req.method === "POST" && req.body?.action === "create") {
-    const { confirmed, summary, startIso, endIso, description = "" } = req.body || {};
+  if (action === "create" || (req.method === "POST" && req.body?.action === "create")) {
+    const { confirmed, summary, startIso, endIso, description = "", timeZone } = req.body || {};
     if (confirmed !== true) {
       return res.status(400).json({
         error: "Explicit confirmation required before creating any Calendar event.",
@@ -25,9 +89,15 @@ module.exports = async function handler(req, res) {
       });
     }
     if (!summary || !startIso || !endIso) {
-      return res.status(400).json({ error: "summary, startIso, and endIso are required" });
+      return res.status(400).json({
+        error: "summary, startIso, and endIso are required",
+        spokenError: "I need an event title, start time, and end time before booking."
+      });
     }
     try {
+      const startObj = timeZone ? { dateTime: startIso, timeZone } : { dateTime: startIso };
+      const endObj = timeZone ? { dateTime: endIso, timeZone } : { dateTime: endIso };
+
       const r = await fetch("https://www.googleapis.com/calendar/v3/calendars/primary/events", {
         method: "POST",
         headers: {
@@ -37,8 +107,8 @@ module.exports = async function handler(req, res) {
         body: JSON.stringify({
           summary,
           description,
-          start: { dateTime: startIso },
-          end: { dateTime: endIso }
+          start: startObj,
+          end: endObj
         })
       });
       if (!r.ok) {
@@ -48,9 +118,10 @@ module.exports = async function handler(req, res) {
         });
       }
       const created = await r.json();
-      const spoken = `Booked ${created.summary}.`;
-      const audio = await callElevenLabs(spoken);
-      return res.status(200).json({ created: true, event: created, spokenSummary: spoken, audio });
+      const spokenTime = formatSpokenTime(created.start?.dateTime || startIso, timeZone);
+      const spoken = `Booked ${created.summary}${spokenTime ? ` for ${spokenTime}` : ""}.`;
+      const { audio, voiceError } = await callElevenLabs(spoken);
+      return res.status(200).json({ created: true, event: created, spokenSummary: spoken, audio, voiceError });
     } catch (err) {
       return res.status(502).json({
         error: err.message,
@@ -60,15 +131,17 @@ module.exports = async function handler(req, res) {
   }
 
   try {
-    const now = new Date();
-    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0);
-    const endOfTomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2, 0, 0, 0);
+    const timeZone = (req.query?.timeZone || req.body?.timeZone || "UTC").toString();
+    const { timeMin, timeMax } = computeDateWindow(req.query?.timeMin, req.query?.timeMax, timeZone);
 
     const url = new URL("https://www.googleapis.com/calendar/v3/calendars/primary/events");
-    url.searchParams.set("timeMin", startOfToday.toISOString());
-    url.searchParams.set("timeMax", endOfTomorrow.toISOString());
+    url.searchParams.set("timeMin", timeMin);
+    url.searchParams.set("timeMax", timeMax);
     url.searchParams.set("singleEvents", "true");
     url.searchParams.set("orderBy", "startTime");
+    if (timeZone) {
+      url.searchParams.set("timeZone", timeZone);
+    }
 
     const r = await fetch(url.toString(), {
       headers: { Authorization: `Bearer ${token}` }
@@ -89,17 +162,18 @@ module.exports = async function handler(req, res) {
       description: ev.description || ""
     }));
 
+    const nowMs = Date.now();
     const upcoming = events.find(ev => {
       const t = Date.parse(ev.start);
-      return !Number.isNaN(t) && t >= now.getTime();
+      return !Number.isNaN(t) && t >= nowMs;
     }) || events[0] || null;
 
     const spokenSummary = upcoming
-      ? `Your next event is ${upcoming.summary} at ${upcoming.start}.`
+      ? `Your next event is ${upcoming.summary} on ${formatSpokenTime(upcoming.start, timeZone)}.`
       : "You have no events scheduled for today or tomorrow.";
-    const audio = await callElevenLabs(spokenSummary);
+    const { audio, voiceError } = await callElevenLabs(spokenSummary);
 
-    return res.status(200).json({ events, nextEvent: upcoming, spokenSummary, audio });
+    return res.status(200).json({ events, nextEvent: upcoming, spokenSummary, audio, voiceError });
   } catch (err) {
     return res.status(502).json({
       error: err.message,

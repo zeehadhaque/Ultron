@@ -31,6 +31,7 @@ class GoogleOAuthManager(
             "https://www.googleapis.com/auth/calendar.events"
         ).joinToString(" ")
 
+        // Native Android PKCE flow uses custom app scheme com.ultron.app:/oauth2redirect (never a Web http://localhost redirect)
         val authUri = Uri.parse("https://accounts.google.com/o/oauth2/v2/auth").buildUpon()
             .appendQueryParameter("client_id", cleanId)
             .appendQueryParameter("redirect_uri", REDIRECT_URI)
@@ -44,12 +45,15 @@ class GoogleOAuthManager(
             .build()
 
         return Intent(Intent.ACTION_VIEW, authUri).apply {
+            addCategory(Intent.CATEGORY_BROWSABLE)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
     }
 
     fun launchSignIn(clientId: String, allowYouTubeReply: Boolean): Boolean {
         val intent = buildAuthorizationIntent(clientId, allowYouTubeReply) ?: return false
+        val canHandle = intent.resolveActivity(context.packageManager) != null
+        if (!canHandle) return false
         return try {
             context.startActivity(intent)
             true

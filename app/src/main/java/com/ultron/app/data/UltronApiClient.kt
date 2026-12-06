@@ -24,10 +24,15 @@ import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 
 data class UltronChatResponse(
     val reply: String,
     val audioBase64: String?,
+    val voiceError: String?,
     val remember: String?
 )
 
@@ -58,13 +63,14 @@ class UltronApiClient {
         memory: List<String>,
         context: String = ""
     ): ApiResult<UltronChatResponse> = withContext(Dispatchers.IO) {
+        val sanitized = sanitizeChatHistory(history)
         val historyArr = JSONArray()
-        history.takeLast(12).forEach { msg ->
-            val part = JSONObject().put("text", msg.text)
+        sanitized.forEach { (role, text) ->
+            val part = JSONObject().put("text", text)
             val parts = JSONArray().put(part)
             historyArr.put(
                 JSONObject()
-                    .put("role", if (msg.isUser) "user" else "model")
+                    .put("role", role)
                     .put("parts", parts)
             )
         }
@@ -84,8 +90,9 @@ class UltronApiClient {
                 ApiResult.Success(
                     UltronChatResponse(
                         reply = obj.optString("reply", "..."),
-                        audioBase64 = obj.optString("audio").takeIf { it.isNotBlank() && it != "null" },
-                        remember = obj.optString("remember").takeIf { it.isNotBlank() && it != "null" }
+                        audioBase64 = optNullableString(obj, "audio"),
+                        voiceError = optNullableString(obj, "voiceError"),
+                        remember = optNullableString(obj, "remember")
                     )
                 )
             }
@@ -170,8 +177,10 @@ class UltronApiClient {
                             replyDrafts = drafts,
                             videoIdeas = ideas
                         ),
+                        insightsWarning = optNullableString(obj, "insightsWarning"),
                         spokenSummary = obj.optString("spokenSummary", "YouTube analytics loaded."),
-                        audioBase64 = obj.optString("audio").takeIf { it.isNotBlank() && it != "null" }
+                        audioBase64 = optNullableString(obj, "audio"),
+                        voiceError = optNullableString(obj, "voiceError")
                     )
                 )
             }
@@ -198,7 +207,15 @@ class UltronApiClient {
         baseUrl: String,
         accessToken: String
     ): ApiResult<CalendarResponse> = withContext(Dispatchers.IO) {
-        when (val res = request("GET", "$baseUrl/api/calendar", null, accessToken)) {
+        val zone = ZoneId.systemDefault()
+        val startOfToday = LocalDate.now(zone).atStartOfDay(zone)
+        val endOfTomorrow = LocalDate.now(zone).plusDays(2).atStartOfDay(zone)
+        val timeMin = URLEncoder.encode(startOfToday.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME), "UTF-8")
+        val timeMax = URLEncoder.encode(endOfTomorrow.format(DateTimeFormatter.ISO_OFFSET_DATE_TIME), "UTF-8")
+        val timeZone = URLEncoder.encode(zone.id, "UTF-8")
+
+        val url = "$baseUrl/api/calendar?timeZone=$timeZone&timeMin=$timeMin&timeMax=$timeMax"
+        when (val res = request("GET", url, null, accessToken)) {
             is ApiResult.Error -> res
             is ApiResult.Success -> {
                 val obj = res.data
@@ -214,7 +231,8 @@ class UltronApiClient {
                         events = events,
                         nextEvent = nextObj?.let { parseCalendarEvent(it) },
                         spokenSummary = obj.optString("spokenSummary", "Calendar loaded."),
-                        audioBase64 = obj.optString("audio").takeIf { it.isNotBlank() && it != "null" }
+                        audioBase64 = optNullableString(obj, "audio"),
+                        voiceError = optNullableString(obj, "voiceError")
                     )
                 )
             }
@@ -236,6 +254,7 @@ class UltronApiClient {
             .put("startIso", startIso)
             .put("endIso", endIso)
             .put("description", description)
+            .put("timeZone", ZoneId.systemDefault().id)
 
         when (val res = request("POST", "$baseUrl/api/calendar?action=create", body, accessToken)) {
             is ApiResult.Error -> res
@@ -246,7 +265,8 @@ class UltronApiClient {
                         events = emptyList(),
                         nextEvent = null,
                         spokenSummary = obj.optString("spokenSummary", "Booked $summary."),
-                        audioBase64 = obj.optString("audio").takeIf { it.isNotBlank() && it != "null" }
+                        audioBase64 = optNullableString(obj, "audio"),
+                        voiceError = optNullableString(obj, "voiceError")
                     )
                 )
             }
@@ -284,11 +304,13 @@ class UltronApiClient {
                         changePercent = if (obj.isNull("changePercent")) null else obj.optDouble("changePercent"),
                         news = newsList,
                         explanation = obj.optString("explanation", ""),
+                        explanationWarning = optNullableString(obj, "explanationWarning"),
                         disclaimer = obj.optString(
                             "disclaimer",
                             "Information only — not financial advice. No trading actions."
                         ),
-                        audioBase64 = obj.optString("audio").takeIf { it.isNotBlank() && it != "null" }
+                        audioBase64 = optNullableString(obj, "audio"),
+                        voiceError = optNullableString(obj, "voiceError")
                     )
                 )
             }
@@ -321,7 +343,8 @@ class UltronApiClient {
                         summary = obj.optString("summary", "No summary available."),
                         actionItems = items,
                         spokenReply = obj.optString("spokenReply", obj.optString("summary", "Call notes summarized.")),
-                        audioBase64 = obj.optString("audio").takeIf { it.isNotBlank() && it != "null" }
+                        audioBase64 = optNullableString(obj, "audio"),
+                        voiceError = optNullableString(obj, "voiceError")
                     )
                 )
             }
@@ -332,13 +355,17 @@ class UltronApiClient {
         baseUrl: String,
         code: String,
         codeVerifier: String,
-        redirectUri: String
+        redirectUri: String,
+        clientId: String = ""
     ): ApiResult<OAuthTokenResponse> = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("grantType", "authorization_code")
             .put("code", code)
             .put("codeVerifier", codeVerifier)
             .put("redirectUri", redirectUri)
+        if (clientId.isNotBlank()) {
+            body.put("clientId", clientId.trim())
+        }
 
         when (val res = request("POST", "$baseUrl/api/oauth", body, null)) {
             is ApiResult.Error -> res
@@ -348,11 +375,15 @@ class UltronApiClient {
 
     suspend fun refreshOAuthToken(
         baseUrl: String,
-        refreshToken: String
+        refreshToken: String,
+        clientId: String = ""
     ): ApiResult<OAuthTokenResponse> = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("grantType", "refresh_token")
             .put("refreshToken", refreshToken)
+        if (clientId.isNotBlank()) {
+            body.put("clientId", clientId.trim())
+        }
 
         when (val res = request("POST", "$baseUrl/api/oauth", body, null)) {
             is ApiResult.Error -> res
@@ -376,16 +407,42 @@ class UltronApiClient {
         }
     }
 
+    private fun sanitizeChatHistory(history: List<ChatMessage>): List<Pair<String, String>> {
+        val cleaned = mutableListOf<Pair<String, String>>()
+        for (msg in history.takeLast(16)) {
+            if (msg.isError || msg.text.isBlank()) continue
+            val role = if (msg.isUser) "user" else "model"
+            val text = msg.text.trim()
+            if (cleaned.isEmpty() && role != "user") continue
+            val last = cleaned.lastOrNull()
+            if (last != null && last.first == role) {
+                cleaned[cleaned.lastIndex] = role to "${last.second}\n$text"
+            } else {
+                cleaned.add(role to text)
+            }
+        }
+        while (cleaned.isNotEmpty() && cleaned.last().first == "user") {
+            cleaned.removeAt(cleaned.lastIndex)
+        }
+        return cleaned.takeLast(12)
+    }
+
+    private fun optNullableString(obj: JSONObject, key: String): String? {
+        if (!obj.has(key) || obj.isNull(key)) return null
+        return obj.optString(key).takeIf { it.isNotBlank() && it != "null" }
+    }
+
     private fun parseOAuthResponse(obj: JSONObject): ApiResult<OAuthTokenResponse> {
         val access = obj.optString("access_token")
         if (access.isBlank()) {
             val errDesc = obj.optString("error_description").ifBlank { obj.optString("error", "OAuth failed") }
-            return ApiResult.Error(errDesc, "Google sign-in failed: $errDesc")
+            val spoken = optNullableString(obj, "spokenError") ?: "Google sign-in failed: $errDesc"
+            return ApiResult.Error(errDesc, spoken)
         }
         return ApiResult.Success(
             OAuthTokenResponse(
                 accessToken = access,
-                refreshToken = obj.optString("refresh_token").takeIf { it.isNotBlank() && it != "null" },
+                refreshToken = optNullableString(obj, "refresh_token"),
                 expiresIn = obj.optLong("expires_in", 3600L)
             )
         )
@@ -445,11 +502,9 @@ class UltronApiClient {
                 ApiResult.Success(parsed)
             } else {
                 val errMsg = parsed.optString("error").ifBlank { "HTTP $code" }
-                val spoken = parsed.optString("spokenError").ifBlank {
-                    when (code) {
-                        401 -> "Your login expired or is missing. Check Google sign-in in Settings."
-                        else -> "I hit an error talking to the server."
-                    }
+                val spoken = optNullableString(parsed, "spokenError") ?: when (code) {
+                    401 -> "Your login expired or is missing. Check Google sign-in in Settings."
+                    else -> "I hit an error talking to the server."
                 }
                 ApiResult.Error(message = errMsg, spokenError = spoken, statusCode = code)
             }

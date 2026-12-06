@@ -127,6 +127,9 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
     var twilioStatus by mutableStateOf<TwilioStatus?>(null)
         private set
 
+    var twilioError by mutableStateOf<String?>(null)
+        private set
+
     var backendHealthMessage by mutableStateOf<String?>(null)
         private set
 
@@ -232,12 +235,19 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 }
             },
-            onError = { }
+            onError = { err ->
+                if (err.contains("permission", ignoreCase = true) ||
+                    err.contains("not installed", ignoreCase = true)
+                ) {
+                    statusText = err
+                    appendChatMessage(ChatMessage(isUser = false, text = err, isError = true))
+                }
+            }
         )
     }
 
     fun submitUserInput(rawText: String) {
-        val text = rawText.trim()
+        val text = stripWakeWord(rawText.trim()).ifBlank { rawText.trim() }
         if (text.isBlank()) return
 
         appendChatMessage(ChatMessage(isUser = true, text = text))
@@ -302,9 +312,13 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         // 6. Stock intent
-        val stockCandidate = extractStockQuery(text)
-        if (stockCandidate != null) {
-            lookupStock(stockCandidate, speakResult = true, switchTab = true)
+        if (hasStockTrigger(lower)) {
+            val stockCandidate = extractStockQuery(text)
+            if (stockCandidate != null) {
+                lookupStock(stockCandidate, speakResult = true, switchTab = true)
+            } else {
+                speakAndLog("Please tell me the stock name or ticker symbol you want me to explain.", null, isError = true)
+            }
             return
         }
 
@@ -339,7 +353,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
                             rememberedFact = remembered
                         )
                     )
-                    speakOutLoud(data.audioBase64, data.reply, isError = false)
+                    speakOutLoud(data.audioBase64, data.reply, isError = false, voiceError = data.voiceError)
                 }
 
                 is ApiResult.Error -> {
@@ -374,6 +388,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
 
         val topic = rawText
             .replace(Regex("(?i)^(please\\s+)?forget(\\s+about|\\s+that)?\\s*"), "")
+            .replace(Regex("(?i)\\s*\\bbhool\\s+jao\\b\\s*$"), "")
             .trim()
         if (topic.isBlank()) {
             val removed = db.deleteMostRecentMemory()
@@ -436,23 +451,14 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         viewModelScope.launch {
-            val token = ensureValidGoogleToken()
-            if (token.isNullOrBlank()) {
-                val err = "I couldn't reach YouTube, check your login in Settings."
-                youtubeLoading = false
-                youtubeError = err
-                if (speakResult) speakAndLog(err, null, isError = true)
-                return@launch
-            }
-
-            when (val res = api.fetchYouTubeSummary(settings.backendBaseUrl, token)) {
+            when (val res = callWithGoogleAuth { token -> api.fetchYouTubeSummary(settings.backendBaseUrl, token) }) {
                 is ApiResult.Success -> {
                     youtubeLoading = false
                     youtubeData = res.data
-                    youtubeError = null
+                    youtubeError = res.data.insightsWarning
                     if (speakResult) {
                         appendChatMessage(ChatMessage(isUser = false, text = res.data.spokenSummary))
-                        speakOutLoud(res.data.audioBase64, res.data.spokenSummary, isError = false)
+                        speakOutLoud(res.data.audioBase64, res.data.spokenSummary, isError = false, voiceError = res.data.voiceError)
                     }
                 }
 
@@ -486,16 +492,11 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         youtubeLoading = true
 
         viewModelScope.launch {
-            val token = ensureValidGoogleToken()
-            if (token.isNullOrBlank()) {
-                val err = "I couldn't reach YouTube, check your login."
-                youtubeLoading = false
-                youtubeError = err
-                speakAndLog(err, null, isError = true)
-                return@launch
-            }
-
-            when (val res = api.postYouTubeReply(settings.backendBaseUrl, token, pending.parentId, pending.textOriginal)) {
+            when (
+                val res = callWithGoogleAuth { token ->
+                    api.postYouTubeReply(settings.backendBaseUrl, token, pending.parentId, pending.textOriginal)
+                }
+            ) {
                 is ApiResult.Success -> {
                     youtubeLoading = false
                     val msg = "Posted your reply to ${pending.author}."
@@ -523,23 +524,14 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         viewModelScope.launch {
-            val token = ensureValidGoogleToken()
-            if (token.isNullOrBlank()) {
-                val err = "I couldn't reach your Google Calendar, check your login in Settings."
-                calendarLoading = false
-                calendarError = err
-                if (speakResult) speakAndLog(err, null, isError = true)
-                return@launch
-            }
-
-            when (val res = api.fetchCalendarEvents(settings.backendBaseUrl, token)) {
+            when (val res = callWithGoogleAuth { token -> api.fetchCalendarEvents(settings.backendBaseUrl, token) }) {
                 is ApiResult.Success -> {
                     calendarLoading = false
                     calendarData = res.data
                     calendarError = null
                     if (speakResult) {
                         appendChatMessage(ChatMessage(isUser = false, text = res.data.spokenSummary))
-                        speakOutLoud(res.data.audioBase64, res.data.spokenSummary, isError = false)
+                        speakOutLoud(res.data.audioBase64, res.data.spokenSummary, isError = false, voiceError = res.data.voiceError)
                     }
                 }
 
@@ -576,29 +568,22 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         statusText = "Booking event..."
 
         viewModelScope.launch {
-            val token = ensureValidGoogleToken()
-            if (token.isNullOrBlank()) {
-                val err = "I couldn't reach your Google Calendar, check your login."
-                calendarLoading = false
-                calendarError = err
-                speakAndLog(err, null, isError = true)
-                return@launch
-            }
-
             when (
-                val res = api.createCalendarEvent(
-                    settings.backendBaseUrl,
-                    token,
-                    pending.summary,
-                    pending.startIso,
-                    pending.endIso,
-                    pending.description
-                )
+                val res = callWithGoogleAuth { token ->
+                    api.createCalendarEvent(
+                        settings.backendBaseUrl,
+                        token,
+                        pending.summary,
+                        pending.startIso,
+                        pending.endIso,
+                        pending.description
+                    )
+                }
             ) {
                 is ApiResult.Success -> {
                     calendarLoading = false
                     appendChatMessage(ChatMessage(isUser = false, text = res.data.spokenSummary))
-                    speakOutLoud(res.data.audioBase64, res.data.spokenSummary, isError = false)
+                    speakOutLoud(res.data.audioBase64, res.data.spokenSummary, isError = false, voiceError = res.data.voiceError)
                     loadCalendarEvents(speakResult = false, switchTab = false)
                 }
 
@@ -614,27 +599,157 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
     private fun prepareCalendarEventFromVoice(utterance: String) {
         val zone = ZoneId.systemDefault()
         val now = ZonedDateTime.now(zone)
-        val isTomorrow = utterance.contains("tomorrow", ignoreCase = true)
-        val targetDate = if (isTomorrow) LocalDate.now(zone).plusDays(1) else LocalDate.now(zone)
-        val defaultStart = ZonedDateTime.of(targetDate, now.toLocalTime().plusHours(1).withMinute(0).withSecond(0).withNano(0), zone)
-        val defaultEnd = defaultStart.plusMinutes(30)
+        val lower = utterance.lowercase()
+
+        // 1. Parse target date
+        var targetDate = LocalDate.now(zone)
+        var hasExplicitDate = false
+        when {
+            lower.contains("day after tomorrow") || lower.contains("parso") -> {
+                targetDate = targetDate.plusDays(2)
+                hasExplicitDate = true
+            }
+            lower.contains("tomorrow") || Regex("\\bkal\\b").containsMatchIn(lower) -> {
+                targetDate = targetDate.plusDays(1)
+                hasExplicitDate = true
+            }
+            lower.contains("today") || Regex("\\baaj\\b").containsMatchIn(lower) -> {
+                hasExplicitDate = true
+            }
+            else -> {
+                val weekdays = mapOf(
+                    "monday" to java.time.DayOfWeek.MONDAY,
+                    "tuesday" to java.time.DayOfWeek.TUESDAY,
+                    "wednesday" to java.time.DayOfWeek.WEDNESDAY,
+                    "thursday" to java.time.DayOfWeek.THURSDAY,
+                    "friday" to java.time.DayOfWeek.FRIDAY,
+                    "saturday" to java.time.DayOfWeek.SATURDAY,
+                    "sunday" to java.time.DayOfWeek.SUNDAY
+                )
+                for ((name, dow) in weekdays) {
+                    if (Regex("\\b$name\\b").containsMatchIn(lower)) {
+                        var daysAhead = (dow.value - targetDate.dayOfWeek.value + 7) % 7
+                        if (daysAhead == 0) daysAhead = 7
+                        targetDate = targetDate.plusDays(daysAhead.toLong())
+                        hasExplicitDate = true
+                        break
+                    }
+                }
+            }
+        }
+
+        // 2. Parse spoken clock time (e.g. "at 4 pm", "4:30 pm", "16:30", "noon", "midnight", "shaam 5 baje")
+        var parsedHour: Int? = null
+        var parsedMinute = 0
+        var matchedTimeSnippet: String? = null
+
+        val noonMatch = Regex("""\b(?:at\s+)?(?:12(?::00)?\s*)?noon\b""").find(lower)
+        val midnightMatch = Regex("""\b(?:at\s+)?(?:12(?::00)?\s*)?midnight\b""").find(lower)
+        when {
+            noonMatch != null -> {
+                parsedHour = 12
+                matchedTimeSnippet = noonMatch.value
+            }
+            midnightMatch != null -> {
+                parsedHour = 0
+                matchedTimeSnippet = midnightMatch.value
+            }
+            else -> {
+                val timeRegex = Regex(
+                    """\b(?:at\s+|subah\s+|shaam\s+|raat\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*(a\.?m\.?|p\.?m\.?|baje)?\b"""
+                )
+                val match = timeRegex.findAll(lower).firstOrNull { m ->
+                    val h = m.groupValues[1].toIntOrNull() ?: return@firstOrNull false
+                    val hasMeridiemOrColon = m.groupValues[2].isNotBlank() ||
+                        m.groupValues[3].isNotBlank() ||
+                        m.value.trim().startsWith("at ") ||
+                        m.value.trim().startsWith("subah ") ||
+                        m.value.trim().startsWith("shaam ") ||
+                        m.value.trim().startsWith("raat ")
+                    hasMeridiemOrColon && h in 0..23
+                }
+                if (match != null) {
+                    var hour = match.groupValues[1].toInt()
+                    val minute = match.groupValues[2].toIntOrNull()?.coerceIn(0, 59) ?: 0
+                    val suffix = match.groupValues[3].replace(".", "")
+                    val prefix = match.value.trim()
+                    if (suffix == "pm" && hour in 1..11) {
+                        hour += 12
+                    } else if (suffix == "am" && hour == 12) {
+                        hour = 0
+                    } else if ((prefix.startsWith("shaam") || prefix.startsWith("raat")) && hour in 1..11) {
+                        hour += 12
+                    } else if ((prefix.startsWith("raat") || prefix.startsWith("subah")) && hour == 12) {
+                        hour = 0
+                    }
+                    if (hour in 0..23) {
+                        parsedHour = hour
+                        parsedMinute = minute
+                        matchedTimeSnippet = match.value
+                    }
+                }
+            }
+        }
+
+        // 3. Parse optional duration ("for 45 minutes", "for 1 hour")
+        var durationMinutes = 30L
+        var durationSnippet: String? = null
+        val durationRegex = Regex("""\bfor\s+(\d+)\s*(hour|hours|hr|hrs|minute|minutes|min|mins)\b""")
+        durationRegex.find(lower)?.let { dm ->
+            val qty = dm.groupValues[1].toLongOrNull()
+            val unit = dm.groupValues[2]
+            if (qty != null && qty > 0) {
+                durationMinutes = if (unit.startsWith("h")) qty * 60 else qty
+                durationSnippet = dm.value
+            }
+        }
+
+        val startTime = if (parsedHour != null) {
+            val candidate = ZonedDateTime.of(targetDate, java.time.LocalTime.of(parsedHour, parsedMinute), zone)
+            if (!hasExplicitDate && candidate.isBefore(now)) candidate.plusDays(1) else candidate
+        } else {
+            val nextHour = now.plusHours(1).withMinute(0).withSecond(0).withNano(0)
+            if (targetDate == now.toLocalDate()) {
+                nextHour
+            } else {
+                ZonedDateTime.of(targetDate, nextHour.toLocalTime(), zone)
+            }
+        }
+        val endTime = startTime.plusMinutes(durationMinutes)
         val isoFormatter = DateTimeFormatter.ISO_OFFSET_DATE_TIME
 
-        val cleanedTitle = utterance
-            .replace(Regex("(?i)^(please\\s+)?(schedule|book|create|add)(\\s+an?\\s+(event|meeting|call))?(\\s+(for|titled|called))?\\s*"), "")
-            .replace(Regex("(?i)\\b(today|tomorrow)\\b"), "")
-            .trim()
+        var cleanedTitle = utterance
+            .replace(Regex("(?i)^(please\\s+)?(schedule|book|create|add)(\\s+an?\\s+(event|meeting|call))?(\\s+(for|titled|called|with))?\\s*"), "")
+            .replace(Regex("(?i)\\b(day after tomorrow|tomorrow|today|aaj|kal|parso|monday|tuesday|wednesday|thursday|friday|saturday|sunday)\\b"), " ")
+        if (matchedTimeSnippet != null) {
+            cleanedTitle = cleanedTitle.replace(
+                Regex("""(?<!\w)${Regex.escape(matchedTimeSnippet.trim())}(?!\w)""", RegexOption.IGNORE_CASE),
+                " "
+            )
+        }
+        if (durationSnippet != null) {
+            cleanedTitle = cleanedTitle.replace(
+                Regex("""(?<!\w)${Regex.escape(durationSnippet.trim())}(?!\w)""", RegexOption.IGNORE_CASE),
+                " "
+            )
+        }
+        cleanedTitle = cleanedTitle
+            .replace(Regex("\\s+"), " ")
+            .replace(Regex("(?i)\\s+\\b(at|on|for|around)\\b$"), "")
+            .trim(' ', ',', '.', '-', ':')
             .ifBlank { "Ultron Scheduled Meeting" }
 
         activeTab = UltronTab.CALENDAR
         pendingCalendarEvent = PendingCalendarEvent(
             summary = cleanedTitle,
-            startIso = defaultStart.format(isoFormatter),
-            endIso = defaultEnd.format(isoFormatter),
+            startIso = startTime.format(isoFormatter),
+            endIso = endTime.format(isoFormatter),
             description = "Prepared by Ultron from voice request: $utterance"
         )
+        val spokenWhen = startTime.format(DateTimeFormatter.ofPattern("EEE, MMM d 'at' h:mm a"))
+        val timeNote = if (parsedHour == null) " (defaulted to next hour since no time was specified)" else ""
         speakAndLog(
-            "I prepared \"$cleanedTitle\" for ${if (isTomorrow) "tomorrow" else "today"} at ${defaultStart.hour}:00. Please confirm before I book it.",
+            "I prepared \"$cleanedTitle\" for $spokenWhen$timeNote. Please confirm before I book it.",
             null
         )
     }
@@ -665,7 +780,12 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
                     if (speakResult) {
                         val reply = "${res.data.name} (${res.data.symbol}): ${res.data.explanation}"
                         appendChatMessage(ChatMessage(isUser = false, text = reply))
-                        speakOutLoud(res.data.audioBase64, res.data.explanation, isError = false)
+                        speakOutLoud(
+                            res.data.audioBase64,
+                            res.data.explanation,
+                            isError = false,
+                            voiceError = res.data.voiceError
+                        )
                     }
                 }
 
@@ -751,7 +871,12 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
                     db.insertCallNote(transcript, res.data.summary, res.data.actionItems)
                     savedCallNotes = db.getAllCallNotes()
                     appendChatMessage(ChatMessage(isUser = false, text = res.data.spokenReply))
-                    speakOutLoud(res.data.audioBase64, res.data.spokenReply, isError = false)
+                    speakOutLoud(
+                        res.data.audioBase64,
+                        res.data.spokenReply,
+                        isError = false,
+                        voiceError = res.data.voiceError
+                    )
                 }
 
                 is ApiResult.Error -> {
@@ -769,10 +894,16 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun refreshTwilioStatus() {
+        twilioError = null
         viewModelScope.launch {
             when (val res = api.fetchTwilioStatus(settings.backendBaseUrl)) {
-                is ApiResult.Success -> twilioStatus = res.data
-                is ApiResult.Error -> { }
+                is ApiResult.Success -> {
+                    twilioStatus = res.data
+                    twilioError = null
+                }
+                is ApiResult.Error -> {
+                    twilioError = "Unable to check Twilio status (${res.message})."
+                }
             }
         }
     }
@@ -837,6 +968,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
 
         val error = uri.getQueryParameter("error")
         if (!error.isNullOrBlank()) {
+            prefs.clearOAuthRequestState()
             oauthStatusMessage = "Google OAuth cancelled or failed: $error"
             return
         }
@@ -845,6 +977,7 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         val returnedState = uri.getQueryParameter("state")
         val expectedState = prefs.getOAuthState()
         val verifier = prefs.getPkceVerifier()
+        prefs.clearOAuthRequestState()
 
         if (code.isNullOrBlank() || verifier.isNullOrBlank()) {
             oauthStatusMessage = "Missing OAuth authorization code."
@@ -862,7 +995,8 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
                     settings.backendBaseUrl,
                     code,
                     verifier,
-                    GoogleOAuthManager.REDIRECT_URI
+                    GoogleOAuthManager.REDIRECT_URI,
+                    settings.googleClientId
                 )
             ) {
                 is ApiResult.Success -> {
@@ -883,15 +1017,40 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    private suspend fun <T> callWithGoogleAuth(
+        block: suspend (token: String) -> ApiResult<T>
+    ): ApiResult<T> {
+        val token = ensureValidGoogleToken()
+        if (token.isNullOrBlank()) {
+            return ApiResult.Error(
+                message = "Google OAuth token missing",
+                spokenError = "I couldn't reach your Google account, check your login in Settings.",
+                statusCode = 401
+            )
+        }
+        val first = block(token)
+        if (first is ApiResult.Error && first.statusCode == 401) {
+            val refreshed = forceRefreshGoogleToken()
+            if (!refreshed.isNullOrBlank() && refreshed != token) {
+                return block(refreshed)
+            }
+        }
+        return first
+    }
+
     private suspend fun ensureValidGoogleToken(): String? {
         val current = prefs.getGoogleAccessToken()
         if (current.isBlank()) return null
         if (!prefs.isGoogleTokenExpired()) return current
 
-        val refresh = prefs.getGoogleRefreshToken()
-        if (refresh.isBlank()) return current
+        return forceRefreshGoogleToken() ?: current
+    }
 
-        return when (val res = api.refreshOAuthToken(settings.backendBaseUrl, refresh)) {
+    private suspend fun forceRefreshGoogleToken(): String? {
+        val refresh = prefs.getGoogleRefreshToken()
+        if (refresh.isBlank()) return null
+
+        return when (val res = api.refreshOAuthToken(settings.backendBaseUrl, refresh, settings.googleClientId)) {
             is ApiResult.Success -> {
                 prefs.saveGoogleTokens(
                     res.data.accessToken,
@@ -902,16 +1061,39 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
                 res.data.accessToken
             }
 
-            is ApiResult.Error -> current
+            is ApiResult.Error -> null
         }
     }
 
-    private fun speakAndLog(text: String, audioBase64: String?, isError: Boolean = false) {
+    private fun speakAndLog(
+        text: String,
+        audioBase64: String?,
+        isError: Boolean = false,
+        voiceError: String? = null
+    ) {
         appendChatMessage(ChatMessage(isUser = false, text = text, isError = isError))
-        speakOutLoud(audioBase64, text, isError = isError)
+        speakOutLoud(audioBase64, text, isError = isError, voiceError = voiceError)
     }
 
-    private fun speakOutLoud(audioBase64: String?, text: String, isError: Boolean) {
+    private fun speakOutLoud(
+        audioBase64: String?,
+        text: String,
+        isError: Boolean,
+        voiceError: String? = null
+    ) {
+        var voiceFailureNote: String? = if (
+            audioBase64.isNullOrBlank() &&
+            !voiceError.isNullOrBlank() &&
+            !settings.deviceTtsFallbackEnabled
+        ) {
+            voiceError
+        } else {
+            null
+        }
+        if (voiceFailureNote != null) {
+            appendChatMessage(ChatMessage(isUser = false, text = voiceFailureNote, isError = true))
+        }
+
         audioPlayer.play(
             audioBase64 = audioBase64,
             fallbackText = text,
@@ -924,10 +1106,20 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             onCompleted = {
                 activeVoiceSource = null
                 orbState = OrbState.IDLE
-                statusText = idlePrompt()
+                statusText = voiceFailureNote ?: idlePrompt()
                 if (settings.wakeWordEnabled && !isRecordingCallNotes) {
                     startWakeWordListening()
                 }
+            },
+            onUnavailable = { reason ->
+                val detail = if (!voiceError.isNullOrBlank() && audioBase64.isNullOrBlank()) {
+                    "$voiceError $reason"
+                } else {
+                    reason
+                }
+                voiceFailureNote = detail
+                statusText = detail
+                appendChatMessage(ChatMessage(isUser = false, text = detail, isError = true))
             }
         )
     }
@@ -994,17 +1186,26 @@ class UltronViewModel(application: Application) : AndroidViewModel(application) 
             lower.contains("bhool jao")
     }
 
+    private fun hasStockTrigger(lower: String): Boolean {
+        return STOCK_TRIGGER_REGEX.containsMatchIn(lower)
+    }
+
     private fun extractStockQuery(text: String): String? {
         val lower = text.lowercase()
-        val triggers = listOf("stock", "share price", "share", "stock price", "stock news", "ticker")
-        if (triggers.none { lower.contains(it) }) return null
+        if (!hasStockTrigger(lower)) return null
 
         val cleaned = text
-            .replace(Regex("(?i)\\b(explain|what is happening with|check|tell me about|how is|price of|news for|the|stock|share|price|news|doing|today|please)\\b"), " ")
+            .replace(Regex("(?i)\\b(explain|what is happening with|check|tell me about|how is|price of|news for|the|stocks?|shares?|price|news|doing|today|please|ticker)\\b"), " ")
             .replace(Regex("[^A-Za-z0-9.\\-\\s]"), " ")
             .replace(Regex("\\s+"), " ")
             .trim()
         return cleaned.ifBlank { null }
+    }
+
+    companion object {
+        private val STOCK_TRIGGER_REGEX = Regex(
+            """\b(stocks?|share\s+price|shares?|stock\s+price|stock\s+news|ticker)\b"""
+        )
     }
 
     override fun onCleared() {

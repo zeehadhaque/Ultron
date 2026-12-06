@@ -228,6 +228,7 @@ private fun UltronRoot(viewModel: UltronViewModel) {
                         latestResult = viewModel.latestCallNotes,
                         savedRecords = viewModel.savedCallNotes,
                         twilioStatus = viewModel.twilioStatus,
+                        twilioError = viewModel.twilioError,
                         onTranscriptChange = { viewModel.updateCallTranscript(it) },
                         onToggleListening = { viewModel.toggleCallNotesListening(requestMic) },
                         onSummarize = { viewModel.summarizeCurrentCallNotes() },

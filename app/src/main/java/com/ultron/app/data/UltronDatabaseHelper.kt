@@ -113,21 +113,38 @@ class UltronDatabaseHelper(context: Context) :
     }
 
     fun deleteMemoriesMatching(query: String): List<MemoryFact> {
-        val tokens = query.lowercase()
-            .split(Regex("\\s+"))
-            .map { it.trim(',', '.', '!', '?') }
-            .filter { it.length >= 3 && it !in STOP_WORDS }
+        val cleanQuery = query.trim()
+        if (cleanQuery.isBlank()) return emptyList()
+
         val all = getAllMemories()
-        val matched = if (tokens.isEmpty()) {
-            all.filter { it.fact.contains(query.trim(), ignoreCase = true) }
+        val phrasePattern = wordBoundaryRegex(cleanQuery)
+        val phraseMatches = all.filter { phrasePattern.containsMatchIn(it.fact) }
+        val matched = if (phraseMatches.isNotEmpty()) {
+            phraseMatches
         } else {
-            all.filter { item ->
-                val lower = item.fact.lowercase()
-                tokens.any { token -> lower.contains(token) }
+            val tokens = cleanQuery.lowercase()
+                .split(Regex("\\s+"))
+                .map { it.trim(',', '.', '!', '?', '"', '\'') }
+                .filter { it.length >= 3 && it !in STOP_WORDS }
+                .distinct()
+            if (tokens.isEmpty()) {
+                emptyList()
+            } else {
+                val tokenPatterns = tokens.map(::wordBoundaryRegex)
+                all.filter { item ->
+                    tokenPatterns.all { pattern -> pattern.containsMatchIn(item.fact) }
+                }
             }
         }
         matched.forEach { deleteMemory(it.id) }
         return matched
+    }
+
+    private fun wordBoundaryRegex(term: String): Regex {
+        return Regex(
+            """(?<![\p{L}\p{N}_])${Regex.escape(term)}(?![\p{L}\p{N}_])""",
+            RegexOption.IGNORE_CASE
+        )
     }
 
     fun clearAllMemories() {
@@ -230,7 +247,11 @@ class UltronDatabaseHelper(context: Context) :
         private const val DB_NAME = "ultron.db"
         private const val DB_VERSION = 1
         private val STOP_WORDS = setOf(
-            "that", "this", "about", "please", "ultron", "forget", "remember", "have", "with", "from"
+            "the", "for", "and", "are", "was", "you", "our", "all", "any", "can", "did", "not", "but",
+            "that", "this", "about", "please", "ultron", "forget", "remember",
+            "have", "with", "from", "like", "just", "mera", "meri", "mere",
+            "fact", "memory", "into", "your", "what", "when", "where",
+            "hai", "aur", "kya", "bhi", "nahi"
         )
     }
 }
