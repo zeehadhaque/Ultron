@@ -4,12 +4,14 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CalendarMonth
@@ -41,16 +44,28 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.scale
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.ultron.app.model.UltronTab
+import com.ultron.app.update.UpdateManager
 import com.ultron.app.ui.CallNotesScreen
 import com.ultron.app.ui.CalendarScreen
 import com.ultron.app.ui.MemoryScreen
@@ -60,6 +75,8 @@ import com.ultron.app.ui.StocksScreen
 import com.ultron.app.ui.UltronColors
 import com.ultron.app.ui.UltronTheme
 import com.ultron.app.ui.YouTubeScreen
+
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val viewModel: UltronViewModel by viewModels()
@@ -86,6 +103,25 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun UltronRoot(viewModel: UltronViewModel) {
     val context = LocalContext.current
+
+    val availableUpdate = remember { mutableStateOf<com.ultron.app.update.UltronUpdate?>(null) }
+    val updateBusy = remember { mutableStateOf(false) }
+    val updateScope = rememberCoroutineScope()
+    val pulseTransition = rememberInfiniteTransition(label = "update-pulse")
+    val pulseScale = pulseTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.06f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(850),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "update-scale"
+    )
+
+    LaunchedEffect(Unit) {
+        availableUpdate.value = UpdateManager.checkForUpdate(BuildConfig.VERSION_NAME)
+    }
+
 
     val audioPermLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -124,14 +160,54 @@ private fun UltronRoot(viewModel: UltronViewModel) {
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "ULTRON",
-                        color = Color.White,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 3.sp
-                    )
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_ultron_logo),
+                            contentDescription = "ULTRON reactor logo",
+                            modifier = Modifier.size(36.dp)
+                        )
+                        Text(
+                            text = "ULTRON",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 3.sp,
+                            modifier = Modifier.padding(start = 9.dp)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        availableUpdate.value?.let { update ->
+                            Button(
+                                onClick = {
+                                    updateScope.launch {
+                                        updateBusy.value = true
+                                        try {
+                                            UpdateManager.downloadAndInstall(context, update)
+                                        } catch (error: Exception) {
+                                            Toast.makeText(
+                                                context,
+                                                "Update failed: ${error.message ?: "Please try again"}",
+                                                Toast.LENGTH_LONG
+                                            ).show()
+                                        } finally {
+                                            updateBusy.value = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.scale(pulseScale.value),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = UltronColors.RedCore
+                                )
+                            ) {
+                                Text(
+                                    if (updateBusy.value) "DOWNLOADING" else "UPDATE ${update.versionName}",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                        }
                         IconButton(onClick = { viewModel.selectTab(UltronTab.MEMORY) }) {
                             Icon(
                                 imageVector = Icons.Filled.Bookmark,
